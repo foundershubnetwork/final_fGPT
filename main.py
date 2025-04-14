@@ -87,6 +87,21 @@ async def get_current_admin(token: str = Depends(oauth2_scheme), db: Session = D
     return admin
 
 # Routes
+@app.get("/")
+async def root():
+    return {
+        "message": "Welcome to FounderGPT API",
+        "docs": "/docs",
+        "available_endpoints": {
+            "ask": "/ask",
+            "domains": "/domains",
+            "admin": {
+                "login": "/token",
+                "domain_data": "/admin/domain-data"
+            }
+        }
+    }
+
 @app.post("/token", response_model=Token)
 async def login_for_access_token(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
     admin = db.query(AdminUser).filter(AdminUser.username == form_data.username).first()
