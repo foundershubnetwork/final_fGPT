@@ -12,6 +12,8 @@ from datetime import datetime, timedelta
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 import json
+import requests
+import os
 
 # Security
 SECRET_KEY = "your-secret-key"  # Change this in production
@@ -150,14 +152,38 @@ async def get_domain_data(
 def get_groq_client():
     try:
         print("Initializing GROQ client with API key...")
-        # Create a clean dictionary with only the api_key
-        client_config = {
-            "api_key": settings.GROQ_API_KEY
-        }
-        print(f"Client config: {client_config}")
-        client = Groq(**client_config)
-        print("GROQ client initialized successfully")
-        return client
+        # Remove any proxy-related environment variables
+        for key in ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'PROXY']:
+            if key in os.environ:
+                print(f"Removing proxy environment variable: {key}")
+                del os.environ[key]
+        
+        # Create a session without proxies
+        session = requests.Session()
+        session.proxies = {}
+        
+        # Make a test request to GROQ API
+        response = session.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {settings.GROQ_API_KEY}",
+                "Content-Type": "application/json"
+            },
+            json={
+                "model": "mixtral-8x7b-32768",
+                "messages": [{"role": "user", "content": "test"}],
+                "temperature": 0.7
+            }
+        )
+        
+        if response.status_code == 200:
+            print("GROQ API connection successful")
+            return session
+        else:
+            print(f"GROQ API test failed with status code: {response.status_code}")
+            print(f"Response: {response.text}")
+            raise Exception(f"GROQ API test failed: {response.text}")
+            
     except Exception as e:
         print(f"Error initializing GROQ client: {str(e)}")
         print(f"Error type: {type(e).__name__}")
@@ -230,35 +256,48 @@ async def ask_question(
         prompt = get_domain_prompt(query.domain, query.question, query.context, domain_data)
         
         print("Making GROQ API request...")
-        completion = client.chat.completions.create(
-            model="mixtral-8x7b-32768",
-            messages=[
-                {"role": "system", "content": "You are an expert startup advisor with deep knowledge across all business domains. Always provide actionable advice and relevant resources."},
-                {"role": "user", "content": prompt}
-            ],
-            temperature=0.9,
-            max_tokens=1500
+        response = client.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {settings.GROQ_API_KEY}",
+                "Content-Type": "application/json"
+            },
+            json={
+                "model": "deepseek-r1-distill-llama-70b",
+                "messages": [
+                    {"role": "system", "content": "You are an expert startup advisor with deep knowledge across all business domains. Always provide actionable advice and relevant resources."},
+                    {"role": "user", "content": prompt}
+                ],
+                "temperature": 0.9,
+                "max_tokens": 1500
+            }
         )
         
+        if response.status_code != 200:
+            print(f"GROQ API request failed with status code: {response.status_code}")
+            print(f"Response: {response.text}")
+            raise Exception(f"GROQ API request failed: {response.text}")
+        
         print("Received response from GROQ API")
-        # Parse the JSON response
-        response_data = completion.choices[0].message.content
+        response_data = response.json()
+        completion = response_data['choices'][0]['message']['content']
+        
         try:
             print("Attempting to parse JSON response...")
-            parsed_response = json.loads(response_data)
+            parsed_response = json.loads(completion)
             print("Successfully parsed JSON response")
         except json.JSONDecodeError as e:
             print(f"JSON parsing error: {str(e)}")
-            print(f"Raw response: {response_data}")
+            print(f"Raw response: {completion}")
             # If JSON parsing fails, create a structured response
             parsed_response = {
-                "answer": response_data,
+                "answer": completion,
                 "resources": []
             }
         
         print("Preparing final response...")
         return Response(
-            answer=parsed_response.get("answer", response_data),
+            answer=parsed_response.get("answer", completion),
             domain=query.domain,
             resources=[Resource(**resource) for resource in parsed_response.get("resources", [])]
         )
