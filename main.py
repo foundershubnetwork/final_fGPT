@@ -149,8 +149,7 @@ async def get_domain_data(
 
 def get_groq_client():
     return Groq(
-        api_key=settings.GROQ_API_KEY,
-        base_url="https://api.groq.com/openai/v1"
+        api_key=settings.GROQ_API_KEY
     )
 
 def get_domain_prompt(domain: str, question: str, context: Optional[str] = None, domain_data: List[DomainData] = None) -> str:
@@ -181,17 +180,27 @@ async def ask_question(
     query: Query,
     db: Session = Depends(get_db)
 ):
+    print(f"\n=== New Ask Request ===")
+    print(f"Domain: {query.domain}")
+    print(f"Question: {query.question}")
+    print(f"Context: {query.context}")
+    
     if query.domain not in settings.DOMAINS:
+        print(f"Error: Invalid domain {query.domain}")
         raise HTTPException(status_code=400, detail="Invalid domain")
     
     try:
         # Get domain-specific data
+        print("Fetching domain data...")
         domain_data = db.query(DomainData).filter(DomainData.domain == query.domain).all()
+        print(f"Found {len(domain_data)} domain data entries")
         
         # If no domain data exists, perform Google search
         if not domain_data:
+            print("No domain data found, performing Google search...")
             search_results = get_google_search_results(f"{query.domain} {query.question}")
             if search_results:
+                print(f"Found {len(search_results)} search results")
                 # Add search results to domain data
                 for result in search_results:
                     db_data = DomainData(
@@ -204,11 +213,14 @@ async def ask_question(
                 db.commit()
                 domain_data = db.query(DomainData).filter(DomainData.domain == query.domain).all()
         
+        print("Initializing GROQ client...")
         client = get_groq_client()
+        print("Generating prompt...")
         prompt = get_domain_prompt(query.domain, query.question, query.context, domain_data)
         
+        print("Making GROQ API request...")
         completion = client.chat.completions.create(
-            model="deepseek-r1-distill-llama-70b",
+            model="mixtral-8x7b-32768",
             messages=[
                 {"role": "system", "content": "You are an expert startup advisor with deep knowledge across all business domains. Always provide actionable advice and relevant resources."},
                 {"role": "user", "content": prompt}
@@ -217,17 +229,23 @@ async def ask_question(
             max_tokens=1500
         )
         
+        print("Received response from GROQ API")
         # Parse the JSON response
         response_data = completion.choices[0].message.content
         try:
+            print("Attempting to parse JSON response...")
             parsed_response = json.loads(response_data)
-        except json.JSONDecodeError:
+            print("Successfully parsed JSON response")
+        except json.JSONDecodeError as e:
+            print(f"JSON parsing error: {str(e)}")
+            print(f"Raw response: {response_data}")
             # If JSON parsing fails, create a structured response
             parsed_response = {
                 "answer": response_data,
                 "resources": []
             }
         
+        print("Preparing final response...")
         return Response(
             answer=parsed_response.get("answer", response_data),
             domain=query.domain,
@@ -235,7 +253,14 @@ async def ask_question(
         )
     
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        print(f"\n=== Error Details ===")
+        print(f"Error type: {type(e).__name__}")
+        print(f"Error message: {str(e)}")
+        print("=== End Error Details ===\n")
+        raise HTTPException(
+            status_code=500,
+            detail=f"An error occurred while processing your request: {str(e)}"
+        )
 
 @app.get("/domains")
 async def get_domains():
