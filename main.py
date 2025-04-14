@@ -195,7 +195,7 @@ async def ask_question(
                 {"role": "system", "content": "You are an expert startup advisor with deep knowledge across all business domains. Always provide actionable advice and relevant resources."},
                 {"role": "user", "content": prompt}
             ],
-            temperature=0.7,
+            temperature=0.9,
             max_tokens=1500
         )
         

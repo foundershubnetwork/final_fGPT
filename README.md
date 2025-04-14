@@ -59,16 +59,21 @@ Returns all available domains for consultation.
 #### POST /ask
 Ask a question in a specific domain.
 
-Request body:
+##### Headers
+```http
+Content-Type: application/json
+```
+
+##### Request Body
 ```json
 {
-    "domain": "marketing",
-    "question": "How can I improve my customer acquisition strategy?",
-    "context": "Optional additional context"
+    "domain": "marketing",          // Required - The domain for the question
+    "question": "How can I improve my customer acquisition strategy?",  // Required - The actual question
+    "context": "Early stage startup with limited budget"  // Optional - Additional context
 }
 ```
 
-Response:
+##### Response Format
 ```json
 {
     "answer": "Detailed response from the AI...",
@@ -76,12 +81,22 @@ Response:
     "resources": [
         {
             "title": "Resource Title",
-            "url": "https://example.com/resource",
-            "description": "Brief description of the resource"
+            "content": "Resource content",
+            "source": "https://example.com/resource"
         }
     ]
 }
 ```
+
+##### Error Responses
+- `400 Bad Request`: If an invalid domain is provided
+- `500 Internal Server Error`: For server-side errors (with error details in response)
+
+##### Important Notes
+1. The server must be running and accessible at the specified port
+2. The domain must be one of the valid domains defined in the system
+3. Make sure to handle potential errors in your frontend code
+4. The context parameter is optional but can help provide more relevant answers
 
 ### Admin Endpoints
 
