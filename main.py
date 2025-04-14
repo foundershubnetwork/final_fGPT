@@ -148,9 +148,20 @@ async def get_domain_data(
     return data
 
 def get_groq_client():
-    return Groq(
-        api_key=settings.GROQ_API_KEY
-    )
+    try:
+        print("Initializing GROQ client with API key...")
+        # Create a clean dictionary with only the api_key
+        client_config = {
+            "api_key": settings.GROQ_API_KEY
+        }
+        print(f"Client config: {client_config}")
+        client = Groq(**client_config)
+        print("GROQ client initialized successfully")
+        return client
+    except Exception as e:
+        print(f"Error initializing GROQ client: {str(e)}")
+        print(f"Error type: {type(e).__name__}")
+        raise
 
 def get_domain_prompt(domain: str, question: str, context: Optional[str] = None, domain_data: List[DomainData] = None) -> str:
     base_prompt = f"""You are an expert {domain} advisor for startup founders. 
