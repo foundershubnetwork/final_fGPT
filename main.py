@@ -2,7 +2,6 @@ from fastapi import FastAPI, HTTPException, Depends, status
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pydantic import BaseModel
 from typing import Optional, List
-from groq import Groq
 from config import settings
 from database import get_db
 from sqlalchemy.orm import Session
@@ -149,46 +148,6 @@ async def get_domain_data(
     data = db.query(DomainData).filter(DomainData.domain == domain).all()
     return data
 
-def get_groq_client():
-    try:
-        print("Initializing GROQ client with API key...")
-        # Remove any proxy-related environment variables
-        for key in ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'PROXY']:
-            if key in os.environ:
-                print(f"Removing proxy environment variable: {key}")
-                del os.environ[key]
-        
-        # Create a session without proxies
-        session = requests.Session()
-        session.proxies = {}
-        
-        # Make a test request to GROQ API
-        response = session.post(
-            "https://api.groq.com/openai/v1/chat/completions",
-            headers={
-                "Authorization": f"Bearer {settings.GROQ_API_KEY}",
-                "Content-Type": "application/json"
-            },
-            json={
-                "model": "mixtral-8x7b-32768",
-                "messages": [{"role": "user", "content": "test"}],
-                "temperature": 0.7
-            }
-        )
-        
-        if response.status_code == 200:
-            print("GROQ API connection successful")
-            return session
-        else:
-            print(f"GROQ API test failed with status code: {response.status_code}")
-            print(f"Response: {response.text}")
-            raise Exception(f"GROQ API test failed: {response.text}")
-            
-    except Exception as e:
-        print(f"Error initializing GROQ client: {str(e)}")
-        print(f"Error type: {type(e).__name__}")
-        raise
-
 def get_domain_prompt(domain: str, question: str, context: Optional[str] = None, domain_data: List[DomainData] = None) -> str:
     base_prompt = f"""You are an expert {domain} advisor for startup founders. 
     Provide detailed, actionable advice for the following question: {question}
@@ -222,6 +181,18 @@ async def ask_question(
     print(f"Question: {query.question}")
     print(f"Context: {query.context}")
     
+    # Log environment variables
+    print("=== Environment Variables ===")
+    for key in os.environ:
+        if "PROXY" in key.upper():
+            print(f"{key}: {os.environ[key]}")
+    print("=== End Environment Variables ===")
+    
+    # Create a session without proxies
+    session = requests.Session()
+    session.proxies = {}
+    print(f"Session proxies: {session.proxies}")
+    
     if query.domain not in settings.DOMAINS:
         print(f"Error: Invalid domain {query.domain}")
         raise HTTPException(status_code=400, detail="Invalid domain")
@@ -250,20 +221,19 @@ async def ask_question(
                 db.commit()
                 domain_data = db.query(DomainData).filter(DomainData.domain == query.domain).all()
         
-        print("Initializing GROQ client...")
-        client = get_groq_client()
         print("Generating prompt...")
         prompt = get_domain_prompt(query.domain, query.question, query.context, domain_data)
         
-        print("Making GROQ API request...")
-        response = client.post(
+        print("Making API request...")
+        print(f"Using model: llama3-70b-8192")
+        response = session.post(  # Use the session with empty proxies
             "https://api.groq.com/openai/v1/chat/completions",
             headers={
                 "Authorization": f"Bearer {settings.GROQ_API_KEY}",
                 "Content-Type": "application/json"
             },
             json={
-                "model": "deepseek-r1-distill-llama-70b",
+                "model": "llama-3.3-70b-versatile",
                 "messages": [
                     {"role": "system", "content": "You are an expert startup advisor with deep knowledge across all business domains. Always provide actionable advice and relevant resources."},
                     {"role": "user", "content": prompt}
@@ -274,11 +244,11 @@ async def ask_question(
         )
         
         if response.status_code != 200:
-            print(f"GROQ API request failed with status code: {response.status_code}")
+            print(f"API request failed with status code: {response.status_code}")
             print(f"Response: {response.text}")
-            raise Exception(f"GROQ API request failed: {response.text}")
+            raise Exception(f"API request failed: {response.text}")
         
-        print("Received response from GROQ API")
+        print("Received response from API")
         response_data = response.json()
         completion = response_data['choices'][0]['message']['content']
         
@@ -315,6 +285,68 @@ async def ask_question(
 @app.get("/domains")
 async def get_domains():
     return {"domains": settings.DOMAINS}
+
+@app.post("/test-groq")
+async def test_groq():
+    try:
+        print("Making test API request...")
+        
+        # Create a session without proxies
+        session = requests.Session()
+        session.proxies = {}
+        print(f"Session proxies: {session.proxies}")
+        
+        response = session.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {settings.GROQ_API_KEY}",
+                "Content-Type": "application/json"
+            },
+            json={
+                "model": "llama3-70b-8192",
+                "messages": [
+                    {"role": "user", "content": "Hello, how are you?"}
+                ],
+                "temperature": 0.7,
+                "max_tokens": 100
+            }
+        )
+        
+        if response.status_code != 200:
+            print(f"API request failed with status code: {response.status_code}")
+            print(f"Response: {response.text}")
+            return {"status": "error", "message": response.text}
+        
+        print("Received response from API")
+        response_data = response.json()
+        message = response_data['choices'][0]['message']['content']
+        
+        return {"status": "success", "message": message}
+    
+    except Exception as e:
+        print(f"Error in test-groq: {str(e)}")
+        return {"status": "error", "message": str(e)}
+
+@app.get("/test-env")
+async def test_env():
+    """Test endpoint to check environment variables and proxy settings."""
+    proxy_vars = {}
+    for key in os.environ:
+        if "PROXY" in key.upper():
+            proxy_vars[key] = os.environ[key]
+    
+    try:
+        # Create a clean requests session
+        session = requests.Session()
+        session.proxies = {}
+        
+        return {
+            "proxy_env_vars": proxy_vars,
+            "session_proxies": session.proxies,
+            "groq_api_key_set": bool(settings.GROQ_API_KEY)
+        }
+    except Exception as e:
+        return {"error": str(e)}
 
 if __name__ == "__main__":
     import uvicorn
