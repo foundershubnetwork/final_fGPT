@@ -28,16 +28,12 @@ wheels/
 
 # IDE
 .idea/
-.vscode/
 *.swp
 *.swo
 
 # Environment variables
-.env 
 
 # Deployment
-.env.production
-.env.staging
 *.pyc
 __pycache__/
 *.pyo
@@ -58,3 +54,5 @@ wheels/
 *.egg-info/
 .installed.cfg
 *.egg 
+config.bat
+node_modules
